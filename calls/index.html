@@ -6619,14 +6619,14 @@
               return;
             }
             fixBtn.disabled = true;
-            fixBtn.textContent = "Updating...";
+            fixBtn.textContent = "Updating (about 20 seconds)...";
             api("fix_email", { target_id: t.id, old_email: email, new_email: newEmail })
               .then(function (r) {
                 var cio = (r && r.cio) || {};
                 var detail = cio.renamed
-                  ? "Customer.io person moved to " + newEmail + (cio.retriggered ? " and the sequence has been re-triggered." : ".")
+                  ? "Customer.io person moved to " + newEmail + resent
                   : cio.created
-                    ? newEmail + " was created in Customer.io" + (cio.retriggered ? " and the sequence has been triggered." : ".")
+                    ? newEmail + " was created in Customer.io" + resent
                     : "Saved here; Customer.io: " + (cio.rename_error || cio.create_error || cio.skipped || "no change");
                 toast("Email updated", detail, "desk");
                 openClub(t.id);
@@ -6673,6 +6673,13 @@
             if (c.clubgrants) extras.push("ClubGRANTS: " + c.clubgrants);
             if (c.others_involved) extras.push("Also involved: " + c.others_involved);
             if (c.board_meeting) extras.push("Committee meets: " + c.board_meeting);
+                var resent = cio.retriggered
+                  ? " and the sequence has been re-sent."
+                  : cio.not_retriggered
+                    ? ". The sequence was not re-sent: " + cio.not_retriggered + "."
+                    : cio.retrigger_error
+                      ? ". Re-sending the sequence failed: " + cio.retrigger_error
+                      : ".";
             function fact(label, value, raw) {
               if (!value) return "";
               return "<dt>" + label + "</dt><dd>" + (raw ? value : esc(value)) + "</dd>";
