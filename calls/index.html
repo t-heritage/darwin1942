@@ -1906,6 +1906,9 @@
           callback_scheduled: "#00acef",  // sky
           wants_updates: "#d93a96",       // pink
           wants_info_only: "#fece50",     // yellow
+          interested_screening: "#8ed13b",  // lime
+          interested_schools: "#ff7f6a",    // coral
+          watch_at_home: "#b79be0",         // lavender
           not_interested: "#ed1b24",      // red
           no_answer: "#955436",           // brown
           gatekeeper: "#aae0fa",          // light blue
@@ -1920,12 +1923,32 @@
           callback_scheduled: "Callback scheduled",
           wants_updates: "Wants updates only",
           wants_info_only: "Wants information — partnership pack",
+          interested_screening: "Interested in screening",
+          interested_schools: "Interested in schools program",
+          watch_at_home: "Watch at home copies",
           not_interested: "Not interested",
           no_answer: "No answer",
           gatekeeper: "Could not get to the decision maker",
           wrong_number: "Wrong number",
           other: "Other — see notes",
         };
+        // The outcome note: a short free-text note saved with the outcome
+        // (outcome_note), e.g. "Interested in screening" + "not much money".
+        // The Clubs search on the Overview finds clubs by it. Logged only:
+        // it never sends anything.
+        var INTEREST_OPTIONS_HTML =
+          '<option value="interested_screening">Interested in screening</option>' +
+          '<option value="interested_schools">Interested in schools program</option>' +
+          '<option value="watch_at_home">Watch at home copies</option>';
+        function outcomeNoteHtml(prefix) {
+          return '<div class="field"><label for="' + prefix + '-outcome-note">Outcome note</label>' +
+            '<input type="text" id="' + prefix + '-outcome-note" autocomplete="off" maxlength="300" placeholder="e.g. not much money">' +
+            '<p style="color:var(--muted);font-size:13px;margin:6px 0 0;">A few words that go with the outcome. You can find clubs by this note in the Clubs search.</p></div>';
+        }
+        function outcomeNoteVal(prefix) {
+          var el = document.getElementById(prefix + "-outcome-note");
+          return el && el.offsetParent !== null ? el.value.trim() : "";
+        }
         function outcomeColour(k) {
           return OUTCOME_COLOURS[k] || "#8fa3b3";
         }
@@ -1955,6 +1978,9 @@
           callback_scheduled: "Callback",
           wants_updates: "Wants updates",
           wants_info_only: "Wants info",
+          interested_screening: "Screening",
+          interested_schools: "Schools program",
+          watch_at_home: "Watch at home",
           not_interested: "Not interested",
           no_answer: "No answer",
           gatekeeper: "No decision maker",
@@ -2572,6 +2598,7 @@
             (admin ? "<td>" + esc(r.caller) + "</td>" : "") +
             "<td>" +
             esc(outcomeLabel(r.outcome)) +
+            (r.outcome_note ? "<br><span style='color:var(--muted)'>" + esc(r.outcome_note) + "</span>" : "") +
             (r.round > 1 ? " (call " + esc(r.round) + ")" : "") +
             "</td>" +
             "<td>" +
@@ -3038,7 +3065,7 @@
             "<h2>Clubs</h2>" +
             '<div class="clubs-controls">' +
             clubsTabsHtml() +
-            '<input type="search" id="cf-q" class="pg-q clubs-q" placeholder="Search clubs or contacts" autocomplete="off" value="' + esc(CLUB_FILTER_STATE.q || "") + '">' +
+            '<input type="search" id="cf-q" class="pg-q clubs-q" placeholder="Search clubs, contacts or outcome notes" autocomplete="off" value="' + esc(CLUB_FILTER_STATE.q || "") + '">' +
             '<span class="clubs-count" id="clubs-count-line">' + esc(clubsCountText()) + "</span>" +
             clubsToolbarHtml(clubs, admin) +
             "</div>" +
@@ -3449,9 +3476,9 @@
 
           // Calls ----------------------------------------------------------
           var calls = extra.calls || d.recent || [];
-          var K = [["When", "Club", "Where", "Caller", "Call", "Outcome", "Wants info", "Decision maker", "Role", "Email", "Phone", "Notes"]];
+          var K = [["When", "Club", "Where", "Caller", "Call", "Outcome", "Outcome note", "Wants info", "Decision maker", "Role", "Email", "Phone", "Notes"]];
           calls.forEach(function (r) {
-            K.push([xDate(r.created_at), r.club || "", r.where || "", r.caller || "", r.round || 1, outcomeLabel(r.outcome), r.wants_info ? "yes" : "",
+            K.push([xDate(r.created_at), r.club || "", r.where || "", r.caller || "", r.round || 1, outcomeLabel(r.outcome), r.outcome_note || "", r.wants_info ? "yes" : "",
               r.decision_maker || "", r.decision_maker_role || "", r.decision_maker_email || "", r.decision_maker_phone || "", r.notes || ""]);
           });
           add("Calls", K);
@@ -4187,7 +4214,8 @@
           [3, "wants_info_only", true, "Kylie Dunn", "Marketing manager", "kylie@example.com", 6],
           [4, "referred_to_board", false, "Bill Prior", "Secretary manager", "bill@example.com", 7],
           [5, "wants_info_only", true, "Sam O'Neil", "Grants officer", "sam@example.com", 8],
-          [6, "other", false, "", "", "", 9],
+          [6, "interested_screening", false, "Dale Wright", "Functions manager", "", 9, "not much money"],
+          [9, "interested_schools", false, "Mia Chen", "Community officer", "", 4, "wants it for term 1"],
           [7, "wants_info_only", true, "Jess Tan", "Operations", "jess@example.com", 10],
           [8, "no_answer", false, "", "", "", 1],
           [10, "gatekeeper", false, "Pam", "Reception", "", 1],
@@ -4197,6 +4225,7 @@
             target_id: t.id, club: t.entity_name, where: t.where, egm_count: t.egm_count, outcome: c[1], wants_info: c[2],
             decision_maker: c[3], decision_maker_name: c[3], decision_maker_role: c[4], decision_maker_email: c[5],
             id: "dc" + i, caller_id: DEMO_CALLER.id,
+            outcome_note: c[7] || null,
             round: 1, sheet_synced: true, notes: c[1] === "committed" ? "Keen to host a screening for members." : "",
             created_at: new Date(Date.now() - c[6] * 3600e3 * 5).toISOString(), d1942_callers: { name: DEMO_CALLER.name },
           };
@@ -4312,7 +4341,8 @@
               var byOut = DEMO_CALLS.reduce(function (a, c) { a[c.outcome] = (a[c.outcome] || 0) + 1; return a; }, {});
               var demoSearch = {};
               DEMO_CLUBS.forEach(function (t) {
-                demoSearch[t.id] = demoContactsFor(t).map(function (c) { return [c.name, c.role, c.email, c.phone].filter(Boolean).join(" "); }).join(" ");
+                demoSearch[t.id] = demoContactsFor(t).map(function (c) { return [c.name, c.role, c.email, c.phone].filter(Boolean).join(" "); })
+                  .concat(DEMO_CALLS.filter(function (c) { return c.target_id === t.id && c.outcome_note; }).map(function (c) { return c.outcome_note; })).join(" ");
               });
               if (!DEMO_ADMIN) return { scope: "mine", stats: stats, by_outcome: byOut, lists: { round1: round1, round2: round2 }, recent: DEMO_CALLS.slice().reverse(), contact_search: demoSearch };
               var nx = function (i) { var t = DEMO_CLUBS[i]; return { id: t.id, entity_name: t.entity_name, where: t.where, egm_count: t.egm_count, holding: i % 2 === 0 }; };
@@ -4629,12 +4659,14 @@
             '<select id="ac-outcome">' +
             '<option value="">No call yet &mdash; just add the club</option>' +
             '<option value="wants_info_only">Wants information &mdash; partnership pack</option>' +
+            INTEREST_OPTIONS_HTML +
             '<option value="gatekeeper">Could not get to the decision maker</option>' +
             '<option value="not_interested">Not interested</option>' +
             '<option value="no_answer">No answer / voicemail</option>' +
             '<option value="wrong_number">Wrong number / bad contact details</option>' +
             '<option value="other">Other &mdash; see notes</option>' +
             "</select></div>" +
+            outcomeNoteHtml("ac") +
             callbackBlockHtml("ac") +
             '<div class="field"><label for="ac-notes" class="notes-label"><span>Call notes</span><button type="button" class="linkbtn" data-expand-notes="ac-notes">Expand</button></label><textarea id="ac-notes" rows="3"></textarea></div>' +
             "</details>" +
@@ -4704,6 +4736,7 @@
                         (sendNoCall && document.getElementById("ac-notes").value ? "\n" : "") +
                         document.getElementById("ac-notes").value,
                       outcome: outcome,
+                      outcome_note: outcomeNoteVal("ac"),
                       next_step: acb.at ? acb : undefined,
                       callback_at: acb.at,
                       callback_note: acb.note,
@@ -5099,7 +5132,7 @@
           ["decision_maker_email", "ce-email"], ["decision_maker_phone", "ce-phone"],
           ["decision_maker_email_preference", "ce-pref"], ["clubgrants", "ce-grants"],
           ["others_involved", "ce-others"], ["board_meeting", "ce-board"],
-          ["outcome", "ce-outcome"], ["notes", "ce-notes"],
+          ["outcome", "ce-outcome"], ["outcome_note", "ce-outcome-note"], ["notes", "ce-notes"],
         ];
         function openCallEditor(c, onSaved) {
           var m = document.getElementById("call-edit-modal");
@@ -5123,6 +5156,7 @@
             '<div class="field"><label for="ce-outcome">Outcome</label><select id="ce-outcome">' +
             outcomes.map(function (k) { return '<option value="' + esc(k) + '">' + esc(outcomeLabel(k)) + "</option>"; }).join("") +
             "</select></div>" +
+            inp("ce-outcome-note", "Outcome note", "text", "e.g. not much money") +
             '<div class="field checkbox"><input type="checkbox" id="ce-wants"><label for="ce-wants">They want to receive more information &mdash; needs their email above.</label></div>' +
             '<div class="field"><label for="ce-notes" class="notes-label"><span>Notes</span><button type="button" class="linkbtn" data-expand-notes="ce-notes">Expand</button></label><textarea id="ce-notes" rows="5"></textarea></div>' +
             '<div class="actions"><button type="submit" class="btn-primary" id="ce-save">Save changes</button>' +
@@ -5625,6 +5659,9 @@
               '<label class="path"><input type="radio" name="f-path" value="c">' +
               "<b>Path C &mdash; not interested</b>" +
               "<span>Work out why before you hang up.</span></label>" +
+              '<label class="path"><input type="radio" name="f-path" value="i">' +
+              "<b>A specific interest</b>" +
+              "<span>A screening, the schools program or watch at home copies. Logged only; nothing is sent.</span></label>" +
               '<label class="path"><input type="radio" name="f-path" value="x">' +
               "<b>No conversation</b>" +
               "<span>No answer, blocked at reception, or bad contact details.</span></label>" +
@@ -5659,6 +5696,12 @@
               '<option value="Genuinely not aligned">Genuinely not aligned</option>' +
               "</select></div>" +
               "</div>" +
+              '<div class="path-extra" id="path-i" hidden>' +
+              '<div class="field"><label for="f-i-outcome">What are they interested in? <span class="req">*</span></label>' +
+              '<select id="f-i-outcome">' +
+              INTEREST_OPTIONS_HTML +
+              "</select></div>" +
+              "</div>" +
               '<div class="path-extra" id="path-x" hidden>' +
               '<div class="field"><label for="f-x-outcome">What happened? <span class="req">*</span></label>' +
               '<select id="f-x-outcome">' +
@@ -5668,7 +5711,8 @@
               "</select>" +
               '<p style="color:var(--muted);font-size:13px;margin:6px 0 0;">These put the club back in the callback pool to try again later.</p>' +
               "</div>" +
-              "</div>";
+              "</div>" +
+              outcomeNoteHtml("f");
           } else {
             fieldsHtml =
               // Not every first call reaches a decision maker — often it's
@@ -5721,6 +5765,7 @@
               '<select id="f-outcome" required>' +
               '<option value="">Choose an outcome...</option>' +
               '<option value="wants_info_only">Wants information &mdash; partnership pack</option>' +
+              INTEREST_OPTIONS_HTML +
               '<option value="gatekeeper">Could not get to the decision maker</option>' +
               '<option value="not_interested">Not interested</option>' +
               '<option value="no_answer">No answer / voicemail</option>' +
@@ -5728,7 +5773,8 @@
               '<option value="other">Other &mdash; see notes</option>' +
               "</select>" +
               '<p style="color:var(--muted);font-size:13px;margin:6px 0 0;">No answer, could not get to the decision maker, and wrong number put the club back in the pool to try again later. Everything else marks it called.</p>' +
-              "</div>";
+              "</div>" +
+              '<div id="outcome-note-wrap">' + outcomeNoteHtml("f") + "</div>";
           }
 
           // The decision maker's direct line, captured on an earlier call, so a
@@ -5843,7 +5889,7 @@
               .querySelectorAll('#call-form input[name="f-path"]')
               .forEach(function (radio) {
                 radio.addEventListener("change", function () {
-                  ["a", "b", "c", "x"].forEach(function (p) {
+                  ["a", "b", "c", "i", "x"].forEach(function (p) {
                     document.getElementById("path-" + p).hidden =
                       radio.value !== p;
                   });
@@ -5859,6 +5905,7 @@
                   var gk = radio.value === "gk";
                   document.getElementById("gk-extra").hidden = !gk;
                   document.getElementById("outcome-wrap").hidden = gk;
+                  document.getElementById("outcome-note-wrap").hidden = gk;
                   document.getElementById("f-outcome").required = !gk;
                 });
               });
@@ -6007,6 +6054,8 @@
                 reason.toLowerCase() +
                 ")." +
                 (notes ? "\n" + notes : "");
+            } else if (path === "i") {
+              outcome = document.getElementById("f-i-outcome").value;
             } else {
               outcome = document.getElementById("f-x-outcome").value;
             }
@@ -6066,6 +6115,7 @@
             wants_info: wants,
             notes: notes,
             outcome: outcome,
+            outcome_note: outcomeNoteVal("f"),
             next_step: ns.at ? ns : undefined,
             callback_at: ns.at || null,
             callback_note: ns.note || null,
@@ -6623,6 +6673,13 @@
             api("fix_email", { target_id: t.id, old_email: email, new_email: newEmail })
               .then(function (r) {
                 var cio = (r && r.cio) || {};
+                var resent = cio.retriggered
+                  ? " and the sequence has been re-sent."
+                  : cio.not_retriggered
+                    ? ". The sequence was not re-sent: " + cio.not_retriggered + "."
+                    : cio.retrigger_error
+                      ? ". Re-sending the sequence failed: " + cio.retrigger_error
+                      : ".";
                 var detail = cio.renamed
                   ? "Customer.io person moved to " + newEmail + resent
                   : cio.created
@@ -6673,13 +6730,6 @@
             if (c.clubgrants) extras.push("ClubGRANTS: " + c.clubgrants);
             if (c.others_involved) extras.push("Also involved: " + c.others_involved);
             if (c.board_meeting) extras.push("Committee meets: " + c.board_meeting);
-                var resent = cio.retriggered
-                  ? " and the sequence has been re-sent."
-                  : cio.not_retriggered
-                    ? ". The sequence was not re-sent: " + cio.not_retriggered + "."
-                    : cio.retrigger_error
-                      ? ". Re-sending the sequence failed: " + cio.retrigger_error
-                      : ".";
             function fact(label, value, raw) {
               if (!value) return "";
               return "<dt>" + label + "</dt><dd>" + (raw ? value : esc(value)) + "</dd>";
@@ -6701,6 +6751,7 @@
                   (c.wants_info ? ' <span class="pill ok">wants more info</span>' : ""),
                 true,
               ) +
+              fact("Outcome note", c.outcome_note) +
               fact("Notes", c.notes) +
               "</dl>" +
               (canEditCall(c)
@@ -6915,12 +6966,14 @@
             '<select id="d-outcome" required>' +
             '<option value="">Choose an outcome...</option>' +
             '<option value="wants_info_only">Wants information &mdash; partnership pack</option>' +
+            INTEREST_OPTIONS_HTML +
             '<option value="gatekeeper">Could not get to the decision maker</option>' +
             '<option value="not_interested">Not interested</option>' +
             '<option value="no_answer">No answer / voicemail</option>' +
             '<option value="wrong_number">Wrong number / bad contact details</option>' +
             '<option value="other">Other &mdash; see notes</option>' +
             "</select></div>" +
+            outcomeNoteHtml("d") +
             callbackBlockHtml("d") +
             '<div class="field"><label for="d-notes" class="notes-label"><span>Notes</span><button type="button" class="linkbtn" data-expand-notes="d-notes">Expand</button></label><textarea id="d-notes" rows="3"></textarea></div>' +
             '<button type="submit" class="btn-primary" id="d-save-btn">Save this call</button>' +
@@ -6990,6 +7043,7 @@
                 wants_info: wants,
                 notes: document.getElementById("d-notes").value,
                 outcome: outcome,
+                outcome_note: outcomeNoteVal("d"),
                 next_step: dcb.at ? dcb : undefined,
                 callback_at: dcb.at,
                 callback_note: dcb.note,
