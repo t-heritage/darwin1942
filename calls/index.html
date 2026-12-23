@@ -560,6 +560,10 @@
       /* ------------------------------------------------- drawer relationship */
       .drawer-top-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
       .drawer-top-actions .btn-primary { padding: 7px 14px; font-size: 13px; }
+      .pill.club-outcome { color: #1a1a1a; border-color: rgba(0, 0, 0, 0.28); font-weight: 600; }
+      .club-outcome-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+      .club-outcome-row select { flex: 1 1 200px; min-width: 0; }
+      .club-outcome-row input { flex: 1 1 200px; min-width: 0; }
       .rel-block { font-size: 14px; margin: 0 0 16px; }
       .rel-block > div { margin-bottom: 4px; }
       .rel-link { color: var(--sky-deep); text-decoration: underline; cursor: pointer; }
@@ -1909,6 +1913,8 @@
           interested_screening: "#8ed13b",  // lime
           interested_schools: "#ff7f6a",    // coral
           watch_at_home: "#b79be0",         // lavender
+          interested_other: "#d9b98c",      // tan
+          wants_information: "#5cc8d8",     // turquoise
           not_interested: "#ed1b24",      // red
           no_answer: "#955436",           // brown
           gatekeeper: "#aae0fa",          // light blue
@@ -1925,7 +1931,9 @@
           wants_info_only: "Wants information — partnership pack",
           interested_screening: "Interested in screening",
           interested_schools: "Interested in schools program",
-          watch_at_home: "Watch at home copies",
+          watch_at_home: "Interested in watch at home copies",
+          interested_other: "Interested in other",
+          wants_information: "Wants information",
           not_interested: "Not interested",
           no_answer: "No answer",
           gatekeeper: "Could not get to the decision maker",
@@ -1937,9 +1945,87 @@
         // The Clubs search on the Overview finds clubs by it. Logged only:
         // it never sends anything.
         var INTEREST_OPTIONS_HTML =
+          '<option value="wants_information">Wants information (say what in the outcome note)</option>' +
           '<option value="interested_screening">Interested in screening</option>' +
           '<option value="interested_schools">Interested in schools program</option>' +
-          '<option value="watch_at_home">Watch at home copies</option>';
+          '<option value="watch_at_home">Interested in watch at home copies</option>' +
+          '<option value="interested_other">Interested in other</option>';
+
+        // The club outcome: one outcome for the whole club, shown colour coded
+        // in the Clubs table. Left on automatic it follows the club's latest
+        // call that ended in one of these; picking one in the club's record
+        // fixes it by hand. Logged only: it never sends anything.
+        var CLUB_OUTCOMES = ["wants_info_only", "wants_information", "interested_screening", "interested_schools", "watch_at_home", "interested_other"];
+        var CLUB_OUTCOME_SHORT = {
+          wants_info_only: "Partnership pack", wants_information: "Wants information", interested_screening: "Screening",
+          interested_schools: "Schools program", watch_at_home: "Watch at home", interested_other: "Other interest",
+        };
+        function clubOutcomePill(k) {
+          if (!k) return "—";
+          return '<span class="pill club-outcome" style="background:' + outcomeColour(k) + '" title="' + esc(outcomeLabel(k)) + '">' +
+            esc(CLUB_OUTCOME_SHORT[k] || outcomeLabel(k)) + "</span>";
+        }
+        // calls: newest first, as club_detail sends them.
+        function clubOutcomeCall(calls) {
+          for (var i = 0; i < (calls || []).length; i++) if (CLUB_OUTCOMES.indexOf(calls[i].outcome) >= 0) return calls[i];
+          return null;
+        }
+        function clubOutcomeFromCalls(calls) {
+          var c = clubOutcomeCall(calls);
+          return c ? c.outcome : null;
+        }
+        // The note that goes with the club outcome: the one typed on the club,
+        // else (while the outcome is on automatic) the note on that call.
+        function clubOutcomeNoteFor(t, calls) {
+          if (t.club_outcome_note) return t.club_outcome_note;
+          var c = t.club_outcome ? null : clubOutcomeCall(calls);
+          return (c && c.outcome_note) || "";
+        }
+        function clubOutcomeBlockHtml(t, calls) {
+          var auto = clubOutcomeFromCalls(calls);
+          var set = t.club_outcome || "";
+          return '<div class="field club-outcome-field"><label for="d-club-outcome">Club outcome</label>' +
+            '<div class="club-outcome-row"><select id="d-club-outcome">' +
+            '<option value="">Automatic, from calls' + (auto ? " (" + esc(outcomeLabel(auto)) + ")" : " (none yet)") + "</option>" +
+            CLUB_OUTCOMES.map(function (k) { return '<option value="' + k + '"' + (set === k ? " selected" : "") + ">" + esc(outcomeLabel(k)) + "</option>"; }).join("") +
+            '</select>' +
+            '<input type="text" id="d-club-outcome-note" autocomplete="off" maxlength="300" aria-label="Club outcome note" placeholder="' +
+            esc(clubOutcomeNoteFor({ club_outcome: t.club_outcome }, calls) || "Note, e.g. not much money") + '" value="' + esc(t.club_outcome_note || "") + '">' +
+            '<span id="d-club-outcome-pill">' + ((set || auto) ? clubOutcomePill(set || auto) : "") + "</span></div>" +
+            '<p style="color:var(--muted);font-size:13px;margin:6px 0 0;">Where the whole club stands, with a short note. Both show in the Clubs table on the Overview, and the note is searchable. Nothing is sent.</p></div>';
+        }
+        function wireClubOutcome(t, calls) {
+          var sel = document.getElementById("d-club-outcome");
+          if (!sel) return;
+          var noteEl = document.getElementById("d-club-outcome-note");
+          var save = function () {
+            var v = sel.value, note = noteEl.value.trim();
+            if ((v || null) === (t.club_outcome || null) && note === (t.club_outcome_note || "")) return;
+            sel.disabled = true;
+            api("set_club_outcome", { target_id: t.id, club_outcome: v || null, club_outcome_note: note || null })
+              .then(function () {
+                t.club_outcome = v || null;
+                t.club_outcome_note = note || null;
+                var eff = v || clubOutcomeFromCalls(calls);
+                var effNote = clubOutcomeNoteFor(t, calls);
+                document.getElementById("d-club-outcome-pill").innerHTML = eff ? clubOutcomePill(eff) : "";
+                noteEl.placeholder = clubOutcomeNoteFor({ club_outcome: t.club_outcome }, calls) || "Note, e.g. not much money";
+                var row = CLUBS_DATA && CLUBS_DATA.byId[t.id];
+                if (row) {
+                  row.club_outcome = eff || null;
+                  row.club_outcome_note = effNote || null;
+                  if (CLUBS_DATA.contacts && note) CLUBS_DATA.contacts[t.id] = (CLUBS_DATA.contacts[t.id] || "") + " " + note;
+                  rerenderClubsTable();
+                }
+                toast("Club outcome saved", t.entity_name + ": " + (eff ? outcomeLabel(eff) : "none") + (effNote ? " (" + effNote + ")" : ""), "desk");
+              })
+              .catch(function (err) { toast("Could not save the club outcome", err.message, "desk"); })
+              .then(function () { sel.disabled = false; });
+          };
+          sel.addEventListener("change", save);
+          noteEl.addEventListener("change", save);
+          noteEl.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); noteEl.blur(); } });
+        }
         function outcomeNoteHtml(prefix) {
           return '<div class="field"><label for="' + prefix + '-outcome-note">Outcome note</label>' +
             '<input type="text" id="' + prefix + '-outcome-note" autocomplete="off" maxlength="300" placeholder="e.g. not much money">' +
@@ -1981,6 +2067,8 @@
           interested_screening: "Screening",
           interested_schools: "Schools program",
           watch_at_home: "Watch at home",
+          interested_other: "Other interest",
+          wants_information: "Wants information",
           not_interested: "Not interested",
           no_answer: "No answer",
           gatekeeper: "No decision maker",
@@ -2670,10 +2758,10 @@
         // Admin-only table over every club (d.clubs), filtered entirely client
         // side. Filter state lives here so it survives a table re-render; the
         // table itself is rebuilt (not the whole overview) on any change.
-        var CLUB_FILTER_STATE = { q: "", state: "", kind: "", list: "", status: "", calls: "", outcome: "", rel: "", bounced: "" };
+        var CLUB_FILTER_STATE = { q: "", state: "", kind: "", list: "", status: "", calls: "", outcome: "", club_outcome: "", rel: "", bounced: "" };
         var ALL_CLUBS_RAW = [];
         var CLUBS_HEAD =
-          "<th>Club</th><th>Caller</th><th>Machines</th><th>Calls</th><th>Last outcome</th>" +
+          "<th>Club</th><th>Caller</th><th>Machines</th><th>Calls</th><th>Last outcome</th><th>Club outcome</th>" +
           "<th>Caller</th><th>Next step</th><th>Flags</th>";
         var EMAIL_PREF_LABEL = { all: "all emails", essential: "only essential", none: "no emails" };
         // Website leads: where the club came from and who it is pinned to.
@@ -2731,6 +2819,7 @@
           if (f.status && clubStatusBucket(c) !== f.status) return false;
           if (f.calls && !clubCallsMatch(c, f.calls)) return false;
           if (f.outcome && (c.last_outcome || "") !== f.outcome) return false;
+          if (f.club_outcome && (f.club_outcome === "none" ? !!c.club_outcome : (c.club_outcome || "") !== f.club_outcome)) return false;
           if (f.rel === "parent" && !(c.children && c.children.length)) return false;
           if (f.rel === "child" && !c.parent_id) return false;
           if (f.bounced === "yes" && !c.bounced) return false;
@@ -2805,7 +2894,8 @@
               { v: "2+", t: "2+" },
               { v: "3+", t: "3+" },
             ], "any") +
-            sel("cf-outcome", "Outcome", "outcome", outcomes.map(function (o) { return { v: o, t: outcomeLabel(o) }; })) +
+            sel("cf-outcome", "Last outcome", "outcome", outcomes.map(function (o) { return { v: o, t: outcomeLabel(o) }; })) +
+            sel("cf-club-outcome", "Club outcome", "club_outcome", CLUB_OUTCOMES.map(function (o) { return { v: o, t: outcomeLabel(o) }; }).concat([{ v: "none", t: "None yet" }])) +
             (admin
               ? sel("cf-rel", "Relationship", "rel", [
                   { v: "parent", t: "Has sub-branches" },
@@ -2857,6 +2947,9 @@
             (c.last_outcome ? esc(outcomeLabel(c.last_outcome)) : "—") +
             (c.last_call_at ? '<br><span class="muted-line">' + esc(fmtWhen(c.last_call_at)) + "</span>" : "") +
             "</td><td>" +
+            clubOutcomePill(c.club_outcome) +
+            (c.club_outcome_note ? '<br><span class="muted-line">' + esc(c.club_outcome_note) + "</span>" : "") +
+            "</td><td>" +
             esc(c.last_caller || c.first_caller_name || "—") +
             "</td><td>" +
             (c.next_step
@@ -2889,6 +2982,7 @@
               egm_count: t.egm_count, gaming_rank: t.gaming_rank, calls: t.attempts || 0, spoken_to: 0,
               last_outcome: null, last_call_at: t.last_activity || null, do_not_call: false,
               referred_by: t.referred_by || null, pinned_to_name: t.pinned_to_name || null, status: t.status, children: [],
+              club_outcome: t.club_outcome || null, club_outcome_note: t.club_outcome_note || null,
             });
           });
           ((lists && lists.round2) || []).concat((lists && lists.round3) || [], (lists && lists.parked) || []).forEach(function (t) {
@@ -2900,6 +2994,7 @@
               last_outcome: t.last_outcome, last_call_at: t.last_call_at, do_not_call: false,
               pinned_to_name: t.pinned_to_name || null, status: t.status || "done", children: [], parked: !!parked[t.id],
               lead_source: t.lead_source || null, lead_name: t.lead_name || null, lead_assigned_name: t.lead_assigned_name || null,
+              club_outcome: t.club_outcome || null, club_outcome_note: t.club_outcome_note || null,
             });
           });
           return out;
@@ -3463,11 +3558,11 @@
 
           // Clubs ----------------------------------------------------------
           var statusWords = { do_not_call: "Do not call", not_called: "Not called yet", done: "Done", spoken: "Spoken to", attempted: "Attempted, nobody reached" };
-          var C = [["Club", "Type", "Where", "State", "Caller", "Machines", "Calls", "Spoken to", "Status", "Last outcome", "Last call", "Last caller",
+          var C = [["Club", "Type", "Where", "State", "Caller", "Machines", "Calls", "Spoken to", "Status", "Last outcome", "Club outcome", "Club outcome note", "Last call", "Last caller",
             "Next step", "Next step due", "Wants info", "Bounced", "Do not call", "Pinned to", "Sub-branch of", "Sub-branches"]];
           (d.clubs || []).forEach(function (k) {
             C.push([k.entity_name, clubKind(k) === "sub_branch" ? "Sub-branch" : "Club", k.where || "", k.state || "", k.call_group ? listOwnerLabel(k.call_group) : "", k.egm_count != null ? k.egm_count : "",
-              k.calls || 0, k.spoken_to || 0, statusWords[clubStatusBucket(k)] || "", k.last_outcome ? outcomeLabel(k.last_outcome) : "", xDate(k.last_call_at),
+              k.calls || 0, k.spoken_to || 0, statusWords[clubStatusBucket(k)] || "", k.last_outcome ? outcomeLabel(k.last_outcome) : "", k.club_outcome ? outcomeLabel(k.club_outcome) : "", k.club_outcome_note || "", xDate(k.last_call_at),
               k.last_caller || k.first_caller_name || "", k.next_step ? nsKindLabel(k.next_step.kind, k.next_step.title) : "", xDate(k.next_step && k.next_step.due_at),
               k.wants_info ? "yes" : "", k.bounced ? "yes" : "", k.do_not_call ? k.do_not_call_reason || "yes" : "", k.pinned_to_name || "",
               k.parent_name || "", k.children && k.children.length ? k.children.length : ""]);
@@ -4218,6 +4313,8 @@
           [9, "interested_schools", false, "Mia Chen", "Community officer", "", 4, "wants it for term 1"],
           [7, "wants_info_only", true, "Jess Tan", "Operations", "jess@example.com", 10],
           [8, "no_answer", false, "", "", "", 1],
+          [11, "wants_information", false, "Ruth Lane", "Secretary", "", 11, "pricing for a members screening"],
+          [13, "watch_at_home", false, "Col Hart", "President", "", 12, "20 copies for members"],
           [10, "gatekeeper", false, "Pam", "Reception", "", 1],
         ].map(function (c, i) {
           var t = DEMO_CLUBS[c[0]];
@@ -4253,6 +4350,8 @@
               pinned_to_name: calls.length && !doneIds[t.id] ? DEMO_CALLER.name : null,
               assigned_to_name: i % 4 === 1 ? "Danella" : null,
               wants_info: calls.some(function (c) { return c.wants_info; }),
+              club_outcome: t.club_outcome || clubOutcomeFromCalls(calls.slice().sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); })),
+              club_outcome_note: clubOutcomeNoteFor(t, calls.slice().sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); })) || null,
               referred_by: i === 8 ? "Rod Hopping" : null,
               parent_id: t.parent_id || null, parent_name: t.parent_name || null, children: t.children || [],
               next_step:
@@ -4418,6 +4517,13 @@
                   return { id: c.id, entity_name: c.entity_name, where: c.where, parent_name: c.parent_name || null };
                 }),
               };
+            }
+            case "set_club_outcome": {
+              var coT = DEMO_CLUBS.filter(function (x) { return x.id === p.target_id; })[0];
+              if (!coT) throw new Error("Club not found.");
+              coT.club_outcome = p.club_outcome || null;
+              coT.club_outcome_note = p.club_outcome_note || null;
+              return { ok: true, club_outcome: coT.club_outcome, club_outcome_note: coT.club_outcome_note };
             }
             case "set_parent": {
               var pTarget = DEMO_CLUBS.filter(function (x) { return x.id === p.target_id; })[0];
@@ -5661,7 +5767,7 @@
               "<span>Work out why before you hang up.</span></label>" +
               '<label class="path"><input type="radio" name="f-path" value="i">' +
               "<b>A specific interest</b>" +
-              "<span>A screening, the schools program or watch at home copies. Logged only; nothing is sent.</span></label>" +
+              "<span>A screening, the schools program, watch at home copies, something else, or they want information. Logged only; nothing is sent.</span></label>" +
               '<label class="path"><input type="radio" name="f-path" value="x">' +
               "<b>No conversation</b>" +
               "<span>No answer, blocked at reception, or bad contact details.</span></label>" +
@@ -6943,6 +7049,7 @@
             ) +
             "</dl>" +
             editClubHtml(t) +
+            clubOutcomeBlockHtml(t, d.calls) +
             relationshipBlockHtml(t) +
             '<button type="button" class="handoff-btn" data-handoff="' + esc(t.id) + '" data-club-name="' + esc(t.entity_name) + '">Hand this club to someone else</button>' +
             "<h3>Record another call</h3>" +
@@ -6996,6 +7103,7 @@
 
           wireEditClub(t, !!(opts && opts.editPhone));
           wireRelationshipBlock(t);
+          wireClubOutcome(t, d.calls);
           wireDeleteZone(t);
           wireBounceBox(t, d);
           bindWhoSelect("d", d.known_contacts || []);
